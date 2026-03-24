@@ -27,7 +27,9 @@ import (
 	"github.com/tidwall/gjson"
 
 	esv1 "github.com/external-secrets/external-secrets/apis/externalsecrets/v1"
+	"github.com/external-secrets/external-secrets/runtime/constants"
 	"github.com/external-secrets/external-secrets/runtime/find"
+	"github.com/external-secrets/external-secrets/runtime/metrics"
 )
 
 type conjurResource map[string]any
@@ -58,8 +60,10 @@ func (c *Client) GetSecret(ctx context.Context, ref esv1.ExternalSecretDataRemot
 			return nil, fmt.Errorf("invalid secret version %q: must be an integer: %w", ref.Version, parseErr)
 		}
 		secretValue, err = conjurClient.RetrieveSecretWithVersion(ref.Key, ver)
+		metrics.ObserveAPICall(constants.ProviderConjur, constants.CallConjurReadSecretVersion, err)
 	} else {
 		secretValue, err = conjurClient.RetrieveSecret(ref.Key)
+		metrics.ObserveAPICall(constants.ProviderConjur, constants.CallConjurReadSecretData, err)
 	}
 	if err != nil {
 		return nil, err
@@ -227,6 +231,7 @@ func (c *Client) listSecrets(ctx context.Context, filterFunc resourceFilterFunc)
 			Offset: offset,
 		}
 		resources, err := conjurClient.Resources(resFilter)
+		metrics.ObserveAPICall(constants.ProviderConjur, constants.CallConjurListSecrets, err)
 		if err != nil {
 			return nil, err
 		}
@@ -248,6 +253,7 @@ func (c *Client) listSecrets(ctx context.Context, filterFunc resourceFilterFunc)
 	}
 
 	filteredResources, err := c.client.RetrieveBatchSecrets(filteredResourceNames)
+	metrics.ObserveAPICall(constants.ProviderConjur, constants.CallConjurBatchRetrieve, err)
 	if err != nil {
 		return nil, err
 	}

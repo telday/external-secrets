@@ -161,6 +161,7 @@ func (c *Client) conjurClientFromAPIKey(ctx context.Context, config conjurapi.Co
 			APIKey: conjAPIKey,
 		},
 	)
+	metrics.ObserveAPICall(constants.ProviderConjur, constants.CallConjurLogin, newClientFromKeyError)
 
 	if newClientFromKeyError != nil {
 		return nil, fmt.Errorf(errConjurClient, newClientFromKeyError)
@@ -183,6 +184,7 @@ func (c *Client) conjurClientFromJWT(ctx context.Context, config conjurapi.Confi
 	config.JWTContent = jwtToken
 
 	conjur, clientError := c.clientAPI.NewClientFromJWT(config)
+	metrics.ObserveAPICall(constants.ProviderConjur, constants.CallConjurLogin, clientError)
 	if clientError != nil {
 		return nil, fmt.Errorf(errConjurClient, clientError)
 	}
