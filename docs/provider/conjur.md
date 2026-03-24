@@ -187,6 +187,108 @@ kubectl get secret -n external-secrets conjur -o jsonpath="{.data.secret00}"  | 
 * [Accelerator-K8s-External-Secrets repo](https://github.com/conjurdemos/Accelerator-K8s-External-Secrets)
 * [Configure Secrets Manager JWT authentication](https://docs.cyberark.com/conjur-open-source/Latest/en/Content/Operations/Services/cjr-authn-jwt-guidelines.htm)
 
+### PushSecret
+
+The Secrets Manager provider supports pushing secrets from Kubernetes to Conjur. The Conjur variable must already exist (created via policy) and must have a `managed-by: external-secrets` annotation.
+
+#### Policy requirements
+
+Add the `managed-by` annotation to your Conjur variable policy:
+
+```yaml
+- !variable
+  id: my-app/database-password
+  annotations:
+    managed-by: external-secrets
+```
+
+#### Example PushSecret
+
+```yaml
+apiVersion: external-secrets.io/v1alpha1
+kind: PushSecret
+metadata:
+  name: push-to-conjur
+spec:
+  secretStoreRefs:
+    - name: conjur-secret-store
+      kind: SecretStore
+  selector:
+    secret:
+      name: my-k8s-secret
+  data:
+    - match:
+        secretKey: password
+        remoteRef:
+          remoteKey: my-app/database-password
+```
+
+#### DeleteSecret behavior
+
+When a PushSecret is deleted with `deletionPolicy: Delete`, the Conjur provider **blanks the variable value** rather than deleting the variable itself (Conjur variables are managed via policy). Only variables with the `managed-by: external-secrets` annotation will be modified.
+
+### Secret versioning
+
+The Secrets Manager provider supports reading specific versions of a Conjur variable. Specify the version number in the `version` field of the `remoteRef`:
+
+```yaml
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: conjur-versioned-secret
+spec:
+  secretStoreRef:
+    name: conjur-secret-store
+    kind: SecretStore
+  data:
+    - secretKey: my-secret
+      remoteRef:
+        key: my-app/database-password
+        version: "3"  # Must be a positive integer
+```
+
+### Metadata fetch
+
+The Secrets Manager provider can fetch Conjur variable annotations as metadata. Set `metadataPolicy: Fetch` to retrieve annotations instead of the secret value:
+
+```yaml
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: conjur-metadata
+spec:
+  secretStoreRef:
+    name: conjur-secret-store
+    kind: SecretStore
+  data:
+    - secretKey: annotations
+      remoteRef:
+        key: my-app/database-password
+        metadataPolicy: Fetch
+```
+
+This returns the variable's annotations as a JSON key/value map.
+
+### Retry settings
+
+The Secrets Manager provider supports retry settings for transient failures. Configure them on the SecretStore:
+
+```yaml
+apiVersion: external-secrets.io/v1
+kind: SecretStore
+metadata:
+  name: conjur-secret-store
+spec:
+  retrySettings:
+    maxRetries: 5
+    retryInterval: "10s"
+  provider:
+    conjur:
+      # ... provider config
+```
+
+Only transient errors (network timeouts, connection errors, HTTP 5xx) are retried. Client errors (HTTP 4xx) fail immediately.
+
 ### License
 
 Copyright (c) 2023-2024 CyberArk Software Ltd. All rights reserved.
