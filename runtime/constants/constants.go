@@ -126,6 +126,15 @@ const (
 	CallNebiusMysteryboxGetSecretByKey = "GetSecretByKey"
 	CallNebiusMysteryboxAuth           = "Auth"
 
+	ProviderConjur              = "CyberArk/Conjur"
+	CallConjurLogin             = "Login"
+	CallConjurReadSecretData    = "ReadSecretData"
+	CallConjurReadSecretVersion = "ReadSecretVersion"
+	CallConjurWriteSecretData   = "WriteSecretData"
+	CallConjurListSecrets       = "ListSecrets"
+	CallConjurBatchRetrieve     = "BatchRetrieveSecrets"
+	CallConjurWhoAmI            = "WhoAmI"
+
 	StatusError   = "error"
 	StatusSuccess = "success"
 
