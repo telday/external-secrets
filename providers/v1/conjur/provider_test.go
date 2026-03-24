@@ -738,3 +738,43 @@ func EquateErrors() cmp.Option {
 		return a.Error() == b.Error()
 	})
 }
+
+func TestValidate(t *testing.T) {
+	tests := []struct {
+		name       string
+		whoAmIErr  error
+		wantResult esv1.ValidationResult
+		wantErr    bool
+	}{
+		{
+			name:       "successful validation",
+			whoAmIErr:  nil,
+			wantResult: esv1.ValidationResultReady,
+			wantErr:    false,
+		},
+		{
+			name:       "failed validation - WhoAmI error",
+			whoAmIErr:  errors.New("unauthorized"),
+			wantResult: esv1.ValidationResultError,
+			wantErr:    true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mockClient := &fake.ConjurMockClient{
+				WhoAmIErr: tt.whoAmIErr,
+			}
+			client := &Client{
+				client: mockClient,
+			}
+			result, err := client.Validate()
+			if (err != nil) != tt.wantErr {
+				t.Errorf("Validate() error = %v, wantErr %v", err, tt.wantErr)
+			}
+			if result != tt.wantResult {
+				t.Errorf("Validate() result = %v, want %v", result, tt.wantResult)
+			}
+		})
+	}
+}

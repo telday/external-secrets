@@ -26,6 +26,7 @@ import (
 
 type ConjurMockClient struct {
 	AddSecretCalledWith map[string]string
+	WhoAmIErr           error
 }
 
 func (mc *ConjurMockClient) RetrieveSecret(secret string) (result []byte, err error) {
@@ -73,6 +74,9 @@ func (mc *ConjurMockClient) AddSecret(variableID string, secretValue string) err
 }
 
 func (mc *ConjurMockClient) WhoAmI() ([]byte, error) {
+	if mc.WhoAmIErr != nil {
+		return nil, mc.WhoAmIErr
+	}
 	return []byte(`{"account":"myaccount","username":"host/myhost"}`), nil
 }
 

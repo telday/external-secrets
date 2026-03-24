@@ -29,8 +29,10 @@ import (
 
 	esv1 "github.com/external-secrets/external-secrets/apis/externalsecrets/v1"
 	conjurutil "github.com/external-secrets/external-secrets/providers/v1/conjur/util"
+	"github.com/external-secrets/external-secrets/runtime/constants"
 	"github.com/external-secrets/external-secrets/runtime/esutils"
 	"github.com/external-secrets/external-secrets/runtime/esutils/resolvers"
+	"github.com/external-secrets/external-secrets/runtime/metrics"
 )
 
 var (
@@ -112,8 +114,18 @@ func (c *Client) SecretExists(_ context.Context, _ esv1.PushSecretRemoteRef) (bo
 	return false, errors.New("not implemented")
 }
 
-// Validate validates the provider configuration.
+// Validate validates the provider configuration by checking connectivity.
 func (c *Client) Validate() (esv1.ValidationResult, error) {
+	ctx := context.Background()
+	conjurClient, err := c.GetConjurClient(ctx)
+	if err != nil {
+		return esv1.ValidationResultError, fmt.Errorf("failed to create Conjur client: %w", err)
+	}
+	_, err = conjurClient.WhoAmI()
+	metrics.ObserveAPICall(constants.ProviderConjur, constants.CallConjurWhoAmI, err)
+	if err != nil {
+		return esv1.ValidationResultError, fmt.Errorf("failed to validate Conjur connection: %w", err)
+	}
 	return esv1.ValidationResultReady, nil
 }
 
