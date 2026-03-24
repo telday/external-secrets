@@ -52,8 +52,7 @@ var (
 
 func makeValidRef(k string) *esv1.ExternalSecretDataRemoteRef {
 	return &esv1.ExternalSecretDataRemoteRef{
-		Key:     k,
-		Version: "default",
+		Key: k,
 	}
 }
 
@@ -72,11 +71,13 @@ func makeValidFindRef(search string, tags map[string]string) *esv1.ExternalSecre
 
 func TestGetSecret(t *testing.T) {
 	type args struct {
-		store      esv1.GenericStore
-		kube       kclient.Client
-		corev1     typedcorev1.CoreV1Interface
-		namespace  string
-		secretPath string
+		store          esv1.GenericStore
+		kube           kclient.Client
+		corev1         typedcorev1.CoreV1Interface
+		namespace      string
+		secretPath     string
+		version        string
+		metadataPolicy esv1.ExternalSecretMetadataPolicy
 	}
 
 	type want struct {
@@ -117,6 +118,51 @@ func TestGetSecret(t *testing.T) {
 			want: want{
 				err:   errors.New("error"),
 				value: "",
+			},
+		},
+		"VersionedReadSuccess": {
+			reason: "Should read a specific version of a secret successfully.",
+			args: args{
+				store: makeAPIKeySecretStore(svcURL, "conjur-hostid", "conjur-apikey", "myconjuraccount"),
+				kube: clientfake.NewClientBuilder().
+					WithObjects(makeFakeAPIKeySecrets()...).Build(),
+				namespace:  "default",
+				secretPath: "path/to/secret",
+				version:    "3",
+			},
+			want: want{
+				err:   nil,
+				value: "secret_v3",
+			},
+		},
+		"VersionedReadInvalidVersion": {
+			reason: "Should return error for non-numeric version string.",
+			args: args{
+				store: makeAPIKeySecretStore(svcURL, "conjur-hostid", "conjur-apikey", "myconjuraccount"),
+				kube: clientfake.NewClientBuilder().
+					WithObjects(makeFakeAPIKeySecrets()...).Build(),
+				namespace:  "default",
+				secretPath: "path/to/secret",
+				version:    "abc",
+			},
+			want: want{
+				err:   fmt.Errorf("invalid secret version %q: must be an integer: %w", "abc", errors.New(`strconv.Atoi: parsing "abc": invalid syntax`)),
+				value: "",
+			},
+		},
+		"MetadataFetchSuccess": {
+			reason: "Should return variable annotations when MetadataPolicy is Fetch.",
+			args: args{
+				store: makeAPIKeySecretStore(svcURL, "conjur-hostid", "conjur-apikey", "myconjuraccount"),
+				kube: clientfake.NewClientBuilder().
+					WithObjects(makeFakeAPIKeySecrets()...).Build(),
+				namespace:      "default",
+				secretPath:     "annotated_secret",
+				metadataPolicy: esv1.ExternalSecretMetadataPolicyFetch,
+			},
+			want: want{
+				err:   nil,
+				value: `{"environment":"production","team":"platform"}`,
 			},
 		},
 		"JwtWithServiceAccountRefReadSecretSuccess": {
@@ -190,7 +236,11 @@ func TestGetSecret(t *testing.T) {
 
 	runTest := func(t *testing.T, _ string, tc testCase) {
 		provider, _ := newConjurProvider(context.Background(), tc.args.store, tc.args.kube, tc.args.namespace, tc.args.corev1, &ConjurMockAPIClient{})
-		ref := makeValidRef(tc.args.secretPath)
+		ref := &esv1.ExternalSecretDataRemoteRef{
+			Key:            tc.args.secretPath,
+			Version:        tc.args.version,
+			MetadataPolicy: tc.args.metadataPolicy,
+		}
 		secret, err := provider.GetSecret(context.Background(), *ref)
 		if diff := cmp.Diff(tc.want.err, err, EquateErrors()); diff != "" {
 			t.Errorf("\n%s\nconjur.GetSecret(...): -want error, +got error:\n%s", tc.reason, diff)
@@ -391,7 +441,6 @@ func TestGetSecretMap(t *testing.T) {
 				namespace: "default",
 				ref: &esv1.ExternalSecretDataRemoteRef{
 					Key:      "json_nested",
-					Version:  "default",
 					Property: "key2",
 				},
 			},
@@ -412,7 +461,6 @@ func TestGetSecretMap(t *testing.T) {
 				namespace: "default",
 				ref: &esv1.ExternalSecretDataRemoteRef{
 					Key:      "json_map",
-					Version:  "default",
 					Property: "key3",
 				},
 			},

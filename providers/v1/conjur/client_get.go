@@ -20,6 +20,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/cyberark/conjur-api-go/conjurapi"
@@ -43,7 +44,23 @@ func (c *Client) GetSecret(ctx context.Context, ref esv1.ExternalSecretDataRemot
 	if getConjurClientError != nil {
 		return nil, getConjurClientError
 	}
-	secretValue, err := conjurClient.RetrieveSecret(ref.Key)
+
+	// If metadata is requested, return variable annotations instead of the secret value
+	if ref.MetadataPolicy == esv1.ExternalSecretMetadataPolicyFetch {
+		return c.getSecretMetadata(ctx, ref.Key)
+	}
+
+	var secretValue []byte
+	var err error
+	if ref.Version != "" {
+		ver, parseErr := strconv.Atoi(ref.Version)
+		if parseErr != nil {
+			return nil, fmt.Errorf("invalid secret version %q: must be an integer: %w", ref.Version, parseErr)
+		}
+		secretValue, err = conjurClient.RetrieveSecretWithVersion(ref.Key, ver)
+	} else {
+		secretValue, err = conjurClient.RetrieveSecret(ref.Key)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -59,6 +76,55 @@ func (c *Client) GetSecret(ctx context.Context, ref esv1.ExternalSecretDataRemot
 		return nil, fmt.Errorf(errSecretKeyFmt, ref.Property)
 	}
 	return []byte(val.String()), nil
+}
+
+// getSecretMetadata returns the annotations of a Conjur variable as JSON key/value pairs.
+func (c *Client) getSecretMetadata(ctx context.Context, variableID string) ([]byte, error) {
+	annotations, err := c.getVariableAnnotations(ctx, variableID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to fetch metadata for %q: %w", variableID, err)
+	}
+	data, err := json.Marshal(annotations)
+	if err != nil {
+		return nil, fmt.Errorf("failed to marshal metadata for %q: %w", variableID, err)
+	}
+	return data, nil
+}
+
+// getVariableAnnotations retrieves the annotations for a specific Conjur variable.
+func (c *Client) getVariableAnnotations(ctx context.Context, variableID string) (map[string]string, error) {
+	conjurClient, err := c.GetConjurClient(ctx)
+	if err != nil {
+		return nil, err
+	}
+	filter := &conjurapi.ResourceFilter{
+		Kind:   "variable",
+		Search: variableID,
+		Limit:  100,
+	}
+	resources, err := conjurClient.Resources(filter)
+	if err != nil {
+		return nil, err
+	}
+
+	// Match by exact ID suffix since Conjur returns fully-qualified IDs
+	for _, resource := range resources {
+		id, ok := resource["id"].(string)
+		if !ok {
+			continue
+		}
+		trimmedName := trimConjurResourceName(id)
+		if trimmedName != variableID {
+			continue
+		}
+		annotations, ok := resource["annotations"].([]any)
+		if !ok {
+			return map[string]string{}, nil
+		}
+		return formatAnnotations(annotations)
+	}
+
+	return map[string]string{}, nil
 }
 
 // GetSecretMap returns multiple k/v pairs from the provider.
