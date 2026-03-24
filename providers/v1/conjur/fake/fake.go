@@ -25,6 +25,7 @@ import (
 )
 
 type ConjurMockClient struct {
+	AddSecretCalledWith map[string]string
 }
 
 func (mc *ConjurMockClient) RetrieveSecret(secret string) (result []byte, err error) {
@@ -38,7 +39,41 @@ func (mc *ConjurMockClient) RetrieveSecret(secret string) (result []byte, err er
 	if secret == "json_nested" {
 		return []byte(`{"key1":"value1","key2":{"key3":"value3","key4":"value4"}}`), nil
 	}
+	if secret == "nonexistent" {
+		return nil, errors.New("404 Not Found")
+	}
+	if secret == "managed_secret" {
+		return []byte("old_value"), nil
+	}
+	if secret == "unmanaged_secret" {
+		return []byte("unmanaged_value"), nil
+	}
 	return []byte("secret"), nil
+}
+
+func (mc *ConjurMockClient) RetrieveSecretWithVersion(secret string, version int) (result []byte, err error) {
+	if secret == "error" {
+		return nil, errors.New("error")
+	}
+	if version < 1 {
+		return nil, fmt.Errorf("invalid version: %d", version)
+	}
+	return []byte(fmt.Sprintf("secret_v%d", version)), nil
+}
+
+func (mc *ConjurMockClient) AddSecret(variableID string, secretValue string) error {
+	if variableID == "error" {
+		return errors.New("error writing secret")
+	}
+	if mc.AddSecretCalledWith == nil {
+		mc.AddSecretCalledWith = make(map[string]string)
+	}
+	mc.AddSecretCalledWith[variableID] = secretValue
+	return nil
+}
+
+func (mc *ConjurMockClient) WhoAmI() ([]byte, error) {
+	return []byte(`{"account":"myaccount","username":"host/myhost"}`), nil
 }
 
 func (mc *ConjurMockClient) RetrieveBatchSecrets(variableIDs []string) (map[string][]byte, error) {
@@ -55,6 +90,62 @@ func (mc *ConjurMockClient) RetrieveBatchSecrets(variableIDs []string) (map[stri
 
 func (mc *ConjurMockClient) Resources(filter *conjurapi.ResourceFilter) (resources []map[string]any, err error) {
 	policyID := "conjur:policy:root"
+	if filter.Search != "" {
+		// Targeted search for a specific variable
+		if filter.Search == "managed_secret" {
+			return []map[string]any{
+				{
+					"id": "conjur:variable:managed_secret",
+					"annotations": []any{
+						map[string]any{
+							"name":   "managed-by",
+							"policy": policyID,
+							"value":  "external-secrets",
+						},
+						map[string]any{
+							"name":   "description",
+							"policy": policyID,
+							"value":  "A managed secret",
+						},
+					},
+				},
+			}, nil
+		}
+		if filter.Search == "unmanaged_secret" {
+			return []map[string]any{
+				{
+					"id": "conjur:variable:unmanaged_secret",
+					"annotations": []any{
+						map[string]any{
+							"name":   "description",
+							"policy": policyID,
+							"value":  "An unmanaged secret",
+						},
+					},
+				},
+			}, nil
+		}
+		if filter.Search == "annotated_secret" {
+			return []map[string]any{
+				{
+					"id": "conjur:variable:annotated_secret",
+					"annotations": []any{
+						map[string]any{
+							"name":   "environment",
+							"policy": policyID,
+							"value":  "production",
+						},
+						map[string]any{
+							"name":   "team",
+							"policy": policyID,
+							"value":  "platform",
+						},
+					},
+				},
+			}, nil
+		}
+		return []map[string]any{}, nil
+	}
 	if filter.Offset == 0 {
 		// First "page" of secrets: 2 static ones and 98 random ones
 		secrets := []map[string]any{ //nolint:prealloc // static init + dynamic append

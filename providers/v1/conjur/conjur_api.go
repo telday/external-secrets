@@ -24,8 +24,11 @@ import (
 // SecretsClient is an interface for the Conjur client.
 type SecretsClient interface {
 	RetrieveSecret(secret string) (result []byte, err error)
+	RetrieveSecretWithVersion(secret string, version int) (result []byte, err error)
 	RetrieveBatchSecrets(variableIDs []string) (map[string][]byte, error)
 	Resources(filter *conjurapi.ResourceFilter) (resources []map[string]any, err error)
+	AddSecret(variableID string, secretValue string) error
+	WhoAmI() ([]byte, error)
 }
 
 // SecretsClientFactory is an interface for creating a Conjur client.
