@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/cyberark/conjur-api-go/conjurapi"
 	"github.com/cyberark/conjur-api-go/conjurapi/authn"
@@ -44,13 +45,15 @@ var (
 
 // Client is a provider for Conjur.
 type Client struct {
-	StoreKind string
-	kube      client.Client
-	store     esv1.GenericStore
-	namespace string
-	corev1    typedcorev1.CoreV1Interface
-	clientAPI SecretsClientFactory
-	client    SecretsClient
+	StoreKind     string
+	kube          client.Client
+	store         esv1.GenericStore
+	namespace     string
+	corev1        typedcorev1.CoreV1Interface
+	clientAPI     SecretsClientFactory
+	client        SecretsClient
+	maxRetries    int
+	retryInterval time.Duration
 }
 
 // GetConjurClient returns an authenticated Conjur client.
@@ -114,6 +117,54 @@ func (c *Client) Validate() (esv1.ValidationResult, error) {
 // Close closes the provider.
 func (c *Client) Close(_ context.Context) error {
 	return nil
+}
+
+// withRetry executes fn with retry logic for transient errors.
+// It retries up to c.maxRetries times with c.retryInterval between attempts.
+// Only retries on errors that appear transient (network errors, server errors).
+func (c *Client) withRetry(fn func() error) error {
+	var lastErr error
+	for attempt := range c.maxRetries + 1 {
+		lastErr = fn()
+		if lastErr == nil {
+			return nil
+		}
+		if !isTransientError(lastErr) {
+			return lastErr
+		}
+		if attempt < c.maxRetries {
+			time.Sleep(c.retryInterval)
+		}
+	}
+	return lastErr
+}
+
+// isTransientError returns true if the error is likely transient and worth retrying.
+func isTransientError(err error) bool {
+	if err == nil {
+		return false
+	}
+	errMsg := err.Error()
+	// Retry on network/timeout errors and 5xx server errors
+	for _, indicator := range []string{"timeout", "connection refused", "connection reset", "EOF", "500", "502", "503", "504"} {
+		if containsSubstring(errMsg, indicator) {
+			return true
+		}
+	}
+	return false
+}
+
+func containsSubstring(s, substr string) bool {
+	return len(s) >= len(substr) && searchInString(s, substr)
+}
+
+func searchInString(s, substr string) bool {
+	for i := 0; i <= len(s)-len(substr); i++ {
+		if s[i:i+len(substr)] == substr {
+			return true
+		}
+	}
+	return false
 }
 
 // conjurClientFromAPIKey creates a new Conjur client using API key authentication.

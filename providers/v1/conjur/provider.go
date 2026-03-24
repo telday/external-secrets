@@ -19,6 +19,7 @@ package conjur
 
 import (
 	"context"
+	"time"
 
 	"k8s.io/client-go/kubernetes"
 	typedcorev1 "k8s.io/client-go/kubernetes/typed/core/v1"
@@ -66,13 +67,30 @@ func newConjurProvider(
 	corev1 typedcorev1.CoreV1Interface,
 	clientAPI SecretsClientFactory,
 ) (esv1.SecretsClient, error) {
+	maxRetries := 3
+	retryInterval := 5 * time.Second
+
+	if spec := store.GetSpec(); spec != nil && spec.RetrySettings != nil {
+		if spec.RetrySettings.MaxRetries != nil {
+			maxRetries = int(*spec.RetrySettings.MaxRetries)
+		}
+		if spec.RetrySettings.RetryInterval != nil {
+			d, err := time.ParseDuration(*spec.RetrySettings.RetryInterval)
+			if err == nil {
+				retryInterval = d
+			}
+		}
+	}
+
 	return &Client{
-		StoreKind: store.GetObjectKind().GroupVersionKind().Kind,
-		store:     store,
-		kube:      kube,
-		namespace: namespace,
-		corev1:    corev1,
-		clientAPI: clientAPI,
+		StoreKind:     store.GetObjectKind().GroupVersionKind().Kind,
+		store:         store,
+		kube:          kube,
+		namespace:     namespace,
+		corev1:        corev1,
+		clientAPI:     clientAPI,
+		maxRetries:    maxRetries,
+		retryInterval: retryInterval,
 	}, nil
 }
 

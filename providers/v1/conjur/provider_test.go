@@ -826,3 +826,106 @@ func TestValidate(t *testing.T) {
 		})
 	}
 }
+
+func TestRetrySettings(t *testing.T) {
+	t.Run("default retry settings", func(t *testing.T) {
+		store := makeAPIKeySecretStore(svcURL, "conjur-hostid", "conjur-apikey", "myconjuraccount")
+		provider, err := newConjurProvider(context.Background(), store, nil, "default", nil, &ConjurMockAPIClient{})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		c := provider.(*Client)
+		if c.maxRetries != 3 {
+			t.Errorf("default maxRetries = %d, want 3", c.maxRetries)
+		}
+		if c.retryInterval != 5*time.Second {
+			t.Errorf("default retryInterval = %v, want 5s", c.retryInterval)
+		}
+	})
+
+	t.Run("custom retry settings", func(t *testing.T) {
+		store := makeAPIKeySecretStore(svcURL, "conjur-hostid", "conjur-apikey", "myconjuraccount")
+		maxRetries := int32(5)
+		interval := "2s"
+		store.Spec.RetrySettings = &esv1.SecretStoreRetrySettings{
+			MaxRetries:    &maxRetries,
+			RetryInterval: &interval,
+		}
+		provider, err := newConjurProvider(context.Background(), store, nil, "default", nil, &ConjurMockAPIClient{})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		c := provider.(*Client)
+		if c.maxRetries != 5 {
+			t.Errorf("maxRetries = %d, want 5", c.maxRetries)
+		}
+		if c.retryInterval != 2*time.Second {
+			t.Errorf("retryInterval = %v, want 2s", c.retryInterval)
+		}
+	})
+}
+
+func TestWithRetry(t *testing.T) {
+	t.Run("succeeds without retry on first attempt", func(t *testing.T) {
+		client := &Client{maxRetries: 3, retryInterval: time.Millisecond}
+		calls := 0
+		err := client.withRetry(func() error {
+			calls++
+			return nil
+		})
+		if err != nil {
+			t.Errorf("expected no error, got %v", err)
+		}
+		if calls != 1 {
+			t.Errorf("expected 1 call, got %d", calls)
+		}
+	})
+
+	t.Run("retries on transient error and succeeds", func(t *testing.T) {
+		client := &Client{maxRetries: 3, retryInterval: time.Millisecond}
+		calls := 0
+		err := client.withRetry(func() error {
+			calls++
+			if calls < 3 {
+				return errors.New("connection refused")
+			}
+			return nil
+		})
+		if err != nil {
+			t.Errorf("expected no error, got %v", err)
+		}
+		if calls != 3 {
+			t.Errorf("expected 3 calls, got %d", calls)
+		}
+	})
+
+	t.Run("does not retry on non-transient error", func(t *testing.T) {
+		client := &Client{maxRetries: 3, retryInterval: time.Millisecond}
+		calls := 0
+		err := client.withRetry(func() error {
+			calls++
+			return errors.New("404 not found")
+		})
+		if err == nil {
+			t.Error("expected error, got nil")
+		}
+		if calls != 1 {
+			t.Errorf("expected 1 call, got %d", calls)
+		}
+	})
+
+	t.Run("exhausts retries on persistent transient error", func(t *testing.T) {
+		client := &Client{maxRetries: 2, retryInterval: time.Millisecond}
+		calls := 0
+		err := client.withRetry(func() error {
+			calls++
+			return errors.New("connection reset")
+		})
+		if err == nil {
+			t.Error("expected error, got nil")
+		}
+		if calls != 3 { // initial + 2 retries
+			t.Errorf("expected 3 calls, got %d", calls)
+		}
+	})
+}

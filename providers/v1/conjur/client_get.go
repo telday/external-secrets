@@ -59,14 +59,23 @@ func (c *Client) GetSecret(ctx context.Context, ref esv1.ExternalSecretDataRemot
 		if parseErr != nil {
 			return nil, fmt.Errorf("invalid secret version %q: must be an integer: %w", ref.Version, parseErr)
 		}
-		secretValue, err = conjurClient.RetrieveSecretWithVersion(ref.Key, ver)
-		metrics.ObserveAPICall(constants.ProviderConjur, constants.CallConjurReadSecretVersion, err)
+		retryErr := c.withRetry(func() error {
+			secretValue, err = conjurClient.RetrieveSecretWithVersion(ref.Key, ver)
+			return err
+		})
+		metrics.ObserveAPICall(constants.ProviderConjur, constants.CallConjurReadSecretVersion, retryErr)
+		if retryErr != nil {
+			return nil, retryErr
+		}
 	} else {
-		secretValue, err = conjurClient.RetrieveSecret(ref.Key)
-		metrics.ObserveAPICall(constants.ProviderConjur, constants.CallConjurReadSecretData, err)
-	}
-	if err != nil {
-		return nil, err
+		retryErr := c.withRetry(func() error {
+			secretValue, err = conjurClient.RetrieveSecret(ref.Key)
+			return err
+		})
+		metrics.ObserveAPICall(constants.ProviderConjur, constants.CallConjurReadSecretData, retryErr)
+		if retryErr != nil {
+			return nil, retryErr
+		}
 	}
 
 	// If no property is specified, return the secret value as is
@@ -230,10 +239,15 @@ func (c *Client) listSecrets(ctx context.Context, filterFunc resourceFilterFunc)
 			Limit:  100,
 			Offset: offset,
 		}
-		resources, err := conjurClient.Resources(resFilter)
-		metrics.ObserveAPICall(constants.ProviderConjur, constants.CallConjurListSecrets, err)
-		if err != nil {
-			return nil, err
+		var resources []map[string]any
+		retryErr := c.withRetry(func() error {
+			var retErr error
+			resources, retErr = conjurClient.Resources(resFilter)
+			return retErr
+		})
+		metrics.ObserveAPICall(constants.ProviderConjur, constants.CallConjurListSecrets, retryErr)
+		if retryErr != nil {
+			return nil, retryErr
 		}
 
 		for _, candidate := range resources {
@@ -252,10 +266,15 @@ func (c *Client) listSecrets(ctx context.Context, filterFunc resourceFilterFunc)
 		}
 	}
 
-	filteredResources, err := c.client.RetrieveBatchSecrets(filteredResourceNames)
-	metrics.ObserveAPICall(constants.ProviderConjur, constants.CallConjurBatchRetrieve, err)
-	if err != nil {
-		return nil, err
+	var filteredResources map[string][]byte
+	retryErr := c.withRetry(func() error {
+		var retErr error
+		filteredResources, retErr = c.client.RetrieveBatchSecrets(filteredResourceNames)
+		return retErr
+	})
+	metrics.ObserveAPICall(constants.ProviderConjur, constants.CallConjurBatchRetrieve, retryErr)
+	if retryErr != nil {
+		return nil, retryErr
 	}
 
 	// Trim the resource names to just the last part of the ID

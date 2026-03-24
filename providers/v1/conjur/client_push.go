@@ -70,7 +70,9 @@ func (c *Client) PushSecret(ctx context.Context, secret *corev1.Secret, data esv
 	}
 
 	// Write the secret value
-	err = conjurClient.AddSecret(key, secretValue)
+	err = c.withRetry(func() error {
+		return conjurClient.AddSecret(key, secretValue)
+	})
 	metrics.ObserveAPICall(constants.ProviderConjur, constants.CallConjurWriteSecretData, err)
 	if err != nil {
 		return fmt.Errorf("failed to push secret to %q: %w", key, err)
