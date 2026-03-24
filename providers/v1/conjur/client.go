@@ -23,7 +23,6 @@ import (
 
 	"github.com/cyberark/conjur-api-go/conjurapi"
 	"github.com/cyberark/conjur-api-go/conjurapi/authn"
-	corev1 "k8s.io/api/core/v1"
 	typedcorev1 "k8s.io/client-go/kubernetes/typed/core/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -95,23 +94,6 @@ func (c *Client) GetConjurClient(ctx context.Context) (SecretsClient, error) {
 	}
 	// Should not happen because validate func should catch this
 	return nil, errors.New("no authentication method provided")
-}
-
-// PushSecret will write a single secret into the provider.
-func (c *Client) PushSecret(_ context.Context, _ *corev1.Secret, _ esv1.PushSecretData) error {
-	// NOT IMPLEMENTED
-	return nil
-}
-
-// DeleteSecret removes a secret from the provider.
-func (c *Client) DeleteSecret(_ context.Context, _ esv1.PushSecretRemoteRef) error {
-	// NOT IMPLEMENTED
-	return nil
-}
-
-// SecretExists checks if a secret exists in the provider.
-func (c *Client) SecretExists(_ context.Context, _ esv1.PushSecretRemoteRef) (bool, error) {
-	return false, errors.New("not implemented")
 }
 
 // Validate validates the provider configuration by checking connectivity.
